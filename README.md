@@ -16,6 +16,19 @@ platform and to keep every piece of information that was collected about it in o
 
 ---
 
+## Built on this board: SRU, a GPU that draws curved surfaces
+
+[![SRU: frames read back from this card](https://raw.githubusercontent.com/flufy3d/SRU/main/docs/images/hero.png)](https://github.com/flufy3d/SRU)
+
+**[SRU — Surface Rendering Unit](https://github.com/flufy3d/SRU)** is a complete fixed-function GPU running on
+this card. Its primitive is the bicubic patch with displacement, not the triangle. On top of this lab's PCIe Gen3 x8 + dual-DDR4 shell it renders a
+16 128-patch anime character at 800×600 and 35–41 fps (bust / full body), driven live by an iPad's face capture.
+Every frame read back has been bit-identical to its integer golden model. The same repository
+holds the RTL, the Quartus board project, the host runtime and a [ready-to-load release](https://github.com/flufy3d/SRU/releases/latest).
+It is the best end-to-end example of what this salvage card can do.
+
+---
+
 ## Quick start
 
 ```powershell
