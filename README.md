@@ -16,19 +16,6 @@ platform and to keep every piece of information that was collected about it in o
 
 ---
 
-## Built on this board: SRU, a GPU that draws curved surfaces
-
-[![SRU: frames read back from this card](https://raw.githubusercontent.com/flufy3d/SRU/main/docs/images/hero.png)](https://github.com/flufy3d/SRU)
-
-**[SRU — Surface Rendering Unit](https://github.com/flufy3d/SRU)** is a complete fixed-function GPU running on
-this card. Its primitive is the bicubic patch with displacement, not the triangle. On top of this lab's PCIe Gen3 x8 + dual-DDR4 shell it renders a
-16 128-patch anime character at 800×600 and 35–41 fps (bust / full body), driven live by an iPad's face capture.
-Every frame read back has been bit-identical to its integer golden model. The same repository
-holds the RTL, the Quartus board project, the host runtime and a [ready-to-load release](https://github.com/flufy3d/SRU/releases/latest).
-It is the best end-to-end example of what this salvage card can do.
-
----
-
 ## Quick start
 
 ```powershell
@@ -106,6 +93,14 @@ Start reading here:
 | PCIe hot update (partial reconfiguration) | **Success (2026-11-18).** `projects/04_pcie_hot_update` adds an Arria 10 PR region to the Gen3 x8 endpoint. The host replaced the logic over PCIe (`A + B` → `A − B` → `A + B`, about 8 s per 13 MB PR bitstream) through the PR controller on BAR0, without JTAG and without a reboot; the link stayed Gen3 x8, BAR0 kept its address and the Windows device stayed OK — [lab log](lab-log/2026-11-18-pcie-hot-update.md). CvP update is not available on Arria 10. |
 | I2C telemetry | **Success (2026-11-19).** `projects/06_i2c_telemetry` puts an I2C master on board buses 1 and 2 behind BAR0 (SHELL_ID/CAPS host contract, `fpga1768 i2c`). Bus 2 answers at `0x0C`, `0x40`, `0x42`, `0x4C`, `0x4F`, `0x51`, `0x6D` (`0x1F` stretches SCL > 10 ms; `0x27`, `0x48` absent); bus 1 at `0x22` (retimer, TI vendor ID). TMP411 40.0 °C next to a 41 °C die; LM25066 VIN 12.18 V. The same design swaps its PR persona over PCIe (8 s) with I2C unaffected. See [docs/hardware/i2c.md](docs/hardware/i2c.md) and the [lab log](lab-log/2026-11-19-06-i2c.md). |
 | QSFP / retimer | Not tested in this lab beyond reading the retimer's ID over I2C (2026-11-19). A [DisplayPort-over-QSFP+ adapter concept](docs/hardware/qsfp-displayport-adapter.md) and [interactive 3D assembly](https://flufy3d.github.io/MS-FPGA1768-Hardware-Lab/qsfp-dp-adapter.html) are documented. |
+
+---
+
+## Projects using this board
+
+| Project | What it does |
+|---------|--------------|
+| [SRU](https://github.com/flufy3d/SRU) | Fixed-function GPU that renders bicubic patches, built on this lab's PCIe + DDR4 shell |
 
 ---
 
