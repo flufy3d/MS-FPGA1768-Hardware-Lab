@@ -65,6 +65,7 @@ hardware/                  physical artifacts
   datasheets/              vendor PDFs, named by part or reference designator
   photos/                  board and screenshots
   tools/usb-blaster/       Quartus JTAG plugin binaries (do not edit)
+  cooling/                 3D-printable fan shroud (FreeCAD script + STEP/STL)
 firmware/prebuilt/         small known-good bitstreams (SFL, recovery)
 projects/NN_name/          Quartus projects maintained here, one self-contained design each
 scripts/                   PowerShell helpers

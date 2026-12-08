@@ -8,6 +8,7 @@ Everything physical about the board, in machine-readable or printable form.
 | [datasheets/](datasheets/) | Vendor datasheets for every identified IC |
 | [photos/](photos/) | Board photographs and reference screenshots |
 | [tools/usb-blaster/](tools/usb-blaster/) | Quartus JTAG plugin for the on-board FT232H (DLL + SO) |
+| [cooling/](cooling/README.md) | 3D-printable 40 mm fan shroud for desktop use (FreeCAD source, STEP, STL) |
 
 ## What is where
 
