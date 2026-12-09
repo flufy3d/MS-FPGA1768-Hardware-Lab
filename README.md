@@ -101,6 +101,7 @@ Start reading here:
 | Project | What it does |
 |---------|--------------|
 | [SRU](https://github.com/flufy3d/SRU) | Fixed-function GPU that renders bicubic patches, built on this lab's PCIe + DDR4 shell |
+| [TritFabric](https://github.com/flufy3d/TritFabric) | Ternary MoE LLM inference engine (C++ host + this card), 128k context, ~20 tok/s decode without a GPU |
 
 ---
 
