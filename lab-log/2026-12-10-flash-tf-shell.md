@@ -1,6 +1,6 @@
 # 2026-12-10 — writing TritFabric's `tf_shell` to the configuration flash
 
-> Status: verified (write and CRC check); boot from the new flash content at power-up **not yet observed**
+> Status: verified (write, CRC check, and boot from flash after a full power-off — see the section appended at the end)
 > Source: measured on this card
 > Last verified: 2026-12-10
 
@@ -78,6 +78,8 @@
 
 ## Result
 
+*(As written before the power cycle; the observation it asks for is in the appended section below.)*
+
 **Flash written and CRC-verified; boot from flash not yet observed.** The card's
 configuration flash now holds TritFabric's `tf_shell` instead of `projects/05_ddr4`. What
 is still missing is the observation that counts: a full power cycle after which Windows
@@ -101,3 +103,32 @@ If the card does not come up from flash: JTAG does not depend on the flash conte
   `5BC96927EB0AB1BA50F501BC222CE854681B7FE04F1295CD719B9EE7A3BEC4B8`
 - programmer logs and both `.jic` files: `E:\Projects\TritFabric\runs\fpga-flash\`
   (outside this repository)
+
+## Appended 2026-12-10, 17:20 — power cycle: the card boots `tf_shell` from flash
+
+1. 16:57:22: host application stopped. 16:57:30: `shutdown /s /t 120` (a full shutdown, not
+   the hybrid one of the Start menu); the event log stopped at 16:59:36. The owner then cut
+   the power and switched the machine on again. No JTAG operation was made after power-on.
+2. Windows booted at 17:01:40. `PCI\VEN_1172&DEV_E003` arrived at 17:01:45: status OK,
+   problem code 0, link Gen3 x8, driver `pcie_bar.sys` 1.1.0.0. The FT232H is present.
+3. 17:05:55: TritFabric's `start_server.ps1` (automatic backend choice) started the server
+   on the FPGA: BAR0 contract accepted, core clock 175 MHz, DDR4 image load 4.499 GiB with
+   a read-back of 75 pieces / 295.0 MiB and 0 mismatches, die 54.4 °C.
+4. 40 seeded requests through that server gave the same text as the run made on the
+   JTAG-loaded image earlier the same day (40 / 40, 3,657 tokens each time).
+5. 17:14: TritFabric's Gate G4 re-check on the live board (`fpga_gate_g4_verify --live --set
+   all`), all PASS: shell ID `0x54460100`, 175 MHz, `DDR_STATUS 0x00000103` (both channels
+   calibrated); 78 / 78 golden vectors bit-exact; DDR4 read min 33.57 GB/s over the four
+   bandwidth-gated vectors, 36.47 GB/s on `lm_head` B1 (the value measured on the JTAG-loaded
+   image); `OP_NOP` round trip median 3.60 us; H2D / D2H loopback bit-exact at 7.07 GB/s on
+   both channels; die 57.1 → 56.5 °C.
+
+**Result: success.** The card configures itself with `tf_shell` from its flash at power-up
+and enumerates without JTAG; function and DDR4 bandwidth are those of the JTAG-loaded image.
+
+A host-side transient, not a board effect: the 40 requests of step 4 decoded at a median
+of 15.4 tok/s five minutes after power-on, against 18.7 tok/s on the JTAG-loaded image
+before the flash write. The extra time was in a host step bound by memory bandwidth
+(23.4 ms per token instead of 17.1). Repeated fifteen minutes after power-on, with nothing
+changed on the board, the same requests gave 18.7 tok/s and 17.2 ms again, and the same
+text (40 / 40).
