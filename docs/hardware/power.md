@@ -1,6 +1,7 @@
 # Power
 
-> Status: partially reported; 12 V input telemetry verified 2026-11-19 · **Do not treat the rail map as complete**
+> Status: partially reported; 12 V input telemetry verified 2026-11-19; core rail telemetry
+> (MP2953B) verified 2026-12-14 on a second card · **Do not treat the rail map as complete**
 
 ## Inputs
 
@@ -43,6 +44,23 @@ only the project 06 endpoint (die 40.9–41.6 °C). Status: verified; details in
 Converting current and power needs the LM25066 sense resistor RS and the CL pin setting
 (datasheet Table 41: `m = 13661 × RS` or `6854 × RS` for current). Reading RS from the board,
 or fitting the raw value against a known load, would make these verified numbers.
+
+### Core rail under load (second card, 2026-12-14)
+
+Read from the MP2953B (`0x40`, read only) with
+[projects/08_jtag_i2c](../../projects/08_jtag_i2c/) over JTAG; card on a PCIe riser fed by an
+external 12 V / 3 A supply, fan on the heatsink. The LM25066 does not answer on this card,
+so the 12 V input current is not known. Status: verified; full table in the
+[lab log](../../lab-log/2026-12-14-08-jtag-i2c.md).
+
+| Load | Core V | Core A | Core W | VR °C | 12 V (VR input) | Die °C |
+|------|--------|--------|--------|-------|-----------------|--------|
+| project 08, heater off | 0.97 | 2.75 | 2 | 45 | 12.125 | 38.2 |
+| heater level 4 | 0.96 | 9.75 | 9 | 52 | 12.125 | 46.3 |
+| heater level 8 | 0.96 | 17.25 | 16 | 62 | 11.875 | 56.5 |
+
+The core voltage on this card reads 0.96–0.97 V (VR12.5 VID), not the 0.9 V listed in the
+regulator table above; which is the nominal set point is `unknown`.
 
 Rail test points are not silkscreened with voltages; measure before probing. The board
 photo shows the inductor/capacitor bank around the FPGA and near the PCIe fingers.

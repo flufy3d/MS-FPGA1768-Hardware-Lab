@@ -1,9 +1,10 @@
 # JTAG and the on-board USB programmer
 
 > Status: **working** after a full VBUS power cycle (IDCODE `0x02E060DD` read 2026-11-17,
-> re-read 2026-11-19). The FT232H can latch up after an aborted Quartus programmer session
-> and then needs a full power cycle to recover — see the note at the end.
-> Last verified: 2026-11-19
+> re-read 2026-11-19; also read on a second card 2026-12-11 and 2026-12-14). The FT232H can
+> latch up after an aborted Quartus programmer session and then needs a full power cycle to
+> recover — see the note at the end.
+> Last verified: 2026-12-14
 
 ## Two ways to reach the FPGA's JTAG port
 
@@ -108,6 +109,39 @@ a latched state, not by a locked or damaged TAP.
   how you return to the factory image without a reboot:
   `quartus_pgm --mode=jtag --operation="p;Catapult_v3_sfl.sof"` also works, but the
   simplest reset is a power cycle.
+
+## Register access from the design over JTAG (SLD hub)
+
+> Status: verified 2026-12-11 (second card, project 08 `fpga1768 --jtag probe`); protocol
+> details reported (sources below)
+> Source: Intel *Virtual JTAG Intel FPGA IP Core User Guide* (UG-SLDVRTL, 683705),
+> *Arria 10 Core Fabric and General Purpose I/Os Handbook* (JTAG chapter), OpenOCD
+> `src/target/openrisc/or1k_tap_vjtag.c`, openFPGALoader `src/part.hpp`
+
+A design that instantiates a Virtual JTAG node (`sld_virtual_jtag`) can be read and
+written over the same FT232H, with no PCIe link and no Quartus software at run time:
+[projects/08_jtag_i2c](../../projects/08_jtag_i2c/) does this, and the host tool reaches it
+with `fpga1768 --jtag` ([host/README.md](../../host/README.md#jtag-transport---jtag)).
+
+| Fact | Value |
+|------|-------|
+| Instruction register length | 10 bits |
+| `IDCODE` / `BYPASS` | `0x006` / `0x3FF` (Arria 10 handbook, Table 9-2) |
+| `USER1` / `USER0` | `0x00E` (SLD hub virtual IR) / `0x00C` (virtual DR) |
+| Virtual IR | `USER1` DR = `{node address, VIR value}`, address width `ceil(log2(N + 1))`, hub = address 0 |
+| Hub discovery | 64 zeros into `USER1`, then `USER0` and eight 4-bit DR scans per word: `HUB_INFO` (`[26:19]` N nodes, `[18:8]` manufacturer `0x06E`, `[7:0]` m), then one word per node (`[26:19]` node ID, `0x08` = Virtual JTAG) |
+
+Details and the per-value citations are in the project 08 README. Verified 2026-12-11:
+with project 08 loaded, `HUB_INFO` read hub version 1, one node, m = 4, and the node word
+`0x00406E00` (Virtual JTAG, instance 0) — the same node `jtagconfig -n` lists. Opening the
+FT232H in MPSSE mode did not reconfigure the FPGA, and one 56-bit register access (one USB
+round trip) took about 0.1 ms at 6 MHz TCK
+([lab log](../../lab-log/2026-12-14-08-jtag-i2c.md)).
+
+The Quartus JTAG server (`jtagd`; on the Windows lab host the auto-start service
+`JTAGServer`) keeps the FT232H open. Stop it (`sc stop JTAGServer`, elevated) before any
+tool that drives the FT232H directly, including `scripts/jtag_mpsse_idcode.py`;
+`jtagconfig` and `quartus_pgm` start it again.
 
 ## Signal integrity
 

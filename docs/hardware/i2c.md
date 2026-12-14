@@ -5,7 +5,10 @@
 > Source: `I2C` sheet of [FPGA_Pinouts.xlsx](../../hardware/pinouts/FPGA_Pinouts.xlsx);
 > measured on this card with [projects/06_i2c_telemetry](../../projects/06_i2c_telemetry/)
 > Last verified: 2026-11-19 (PCB `M1003380-005`,
-> [lab log](../../lab-log/2026-11-19-06-i2c.md))
+> [lab log](../../lab-log/2026-11-19-06-i2c.md)); bus 2 scan and MP2953B telemetry on a
+> second card 2026-12-11 / 2026-12-14 with
+> [projects/08_jtag_i2c](../../projects/08_jtag_i2c/)
+> ([lab log](../../lab-log/2026-12-14-08-jtag-i2c.md))
 
 There are **three** I2C buses on the card. Only buses #1 and #2 are driven by the FPGA;
 bus #3 is the NIC management bus and is reachable through a header.
@@ -40,11 +43,11 @@ FPGA pins: **SDA `K21`, SCL `J23`** (verified 2026-11-19). Powered from PCIe 3.3
 | `0x0C` | — | not in the reported map | **answers** (2026-11-19). `0x0C` is the SMBus Alert Response Address: a device may be asserting SMBALERT (`hypothesis`; reading `0x0C` returns the alerting device's address, not done yet) |
 | `0x1F` | U12 Mellanox NIC | management | reported device; on this card it **holds SCL low for more than 10 ms** when addressed (one-byte read probe), then releases the bus |
 | `0x27` | U55 `PCA9535` | 16-bit GPIO expander | reported; **does not answer** (2026-11-19) |
-| `0x40` | U26 `MP2953B` | multiphase VR controller (telemetry) | **verified** answers (2026-11-19); registers not read |
-| `0x42` | U13 `LM25066` | hot-swap controller / power monitor | **verified** 2026-11-19, readings below |
+| `0x40` | U26 `MP2953B` | multiphase VR controller (telemetry) | **verified** answers (2026-11-19); telemetry read on the second card (2026-12-11/14), see below |
+| `0x42` | U13 `LM25066` | hot-swap controller / power monitor | **verified** 2026-11-19, readings below. **Does not answer on the second card** (2026-12-11 and 2026-12-14, 12 V through a PCIe riser from an external supply); cause `unknown` (not fitted, unpowered, or a different address on that card) |
 | `0x48` | U12 Mellanox NIC | secondary address | reported; **does not answer** (2026-11-19) |
 | `0x4C` | U18 `TMP411` | board temperature sensor | **verified** 2026-11-19, readings below |
-| `0x4F` | — | not in the reported map | **answers** (2026-11-19); device unknown |
+| `0x4F` | — | not in the reported map | **answers** (2026-11-19); device unknown. Does not answer on the second card (2026-12-11), like `0x42` |
 | `0x51` | U16 `M24128` | 128 Kb EEPROM (board identity) | **verified** answers (2026-11-19); contents not read |
 | `0x6D` | U56 `9DBV0441` | PCIe clock buffer (output enable / config) | **verified** answers (2026-11-19) |
 
@@ -82,7 +85,26 @@ Useful reads (all verified 2026-11-19 unless stated):
 - `PCA9535` (`0x27`): controls LEDs/level-shifter enables; read before writing (reported;
   it did not answer on this card).
 - `MP2953B` (`0x40`): read only; never change its configuration without a plan (AGENTS.md,
-  section 12).
+  section 12). Telemetry reads used on the second card (verified 2026-12-11/14, see below).
+
+### MP2953B telemetry (second card, 2026-12-11 / 2026-12-14, project 08)
+
+Command codes from the MP2953B datasheet (Rev. 1.02, PMBus command table); the part has no
+`PAGE` command. Only reads were issued; `STATUS_WORD` (`0x79`) read `0x0802` (CML set,
+probably by earlier scan probes) and was **not** cleared.
+
+| Register | Raw (idle) | Value (idle) | Format |
+|----------|-----------|--------------|--------|
+| `0x88` `READ_VIN` | `0xE861` | 12.125 V | LINEAR11 |
+| `0x8B` `READ_VOUT` | `0x012F`–`0x0130` | 0.96–0.97 V | VR12.5 VID: 0.50 V + (VID − 1) × 10 mV |
+| `0x8C` `READ_IOUT` | `0xF00B`–`0xF00C` | 2.75–3.00 A | LINEAR11 |
+| `0x96` `READ_POUT` | `0x0002` | 2 W | LINEAR11 |
+| `0x8D` `READ_TEMPERATURE` | `0x002D`–`0x002F` | 45–47 °C | LINEAR11 |
+| `0x89` `READ_IIN` | `0xE00F` | 0.94 A | LINEAR11; inconsistent with the output power, not used |
+
+The datasheet does not define the data formats; LINEAR11 and the VR12.5 VID mapping are
+`reported` from the PMBus and Intel VR specifications. The values track a known load
+(about 1.8 A per heater level of project 08), which supports the interpretation.
 
 ## Bus #3 — Mellanox management
 

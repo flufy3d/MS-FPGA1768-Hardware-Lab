@@ -13,6 +13,8 @@
 | <https://github.com/wirebond/catapult_v2_pikes_peak> | Catapult v2 reverse engineering |
 | <https://github.com/MorriganR/Microsoft-Catapult-DDR3L-pinout> | Catapult v2 DDR3 pinout |
 | <https://github.com/j-marjanovic/otma-fpga-bringup> | Catapult v2 bring-up |
+| <https://github.com/openocd-org/openocd/blob/master/src/target/openrisc/or1k_tap_vjtag.c> | OpenOCD: SLD hub / Virtual JTAG access (hub info parsing, VIR layout), a reference for `projects/08_jtag_i2c` |
+| <https://github.com/trabucayre/openFPGALoader/blob/master/src/part.hpp> | openFPGALoader part list (Arria 10 IDCODEs and IR length) |
 
 ## Articles and blogs
 
@@ -46,6 +48,8 @@
 | <https://ftdichip.com/drivers/d2xx-drivers/> | FTDI D2XX driver |
 | <https://ftdichip.com/wp-content/uploads/2021/08/CDM212364_Setup.zip> | FTDI CDM driver package |
 | <https://www.ti.com/product/DS250DF810> | Retimer product page |
+| <https://www.intel.com/content/www/us/en/docs/programmable/683705/> | Virtual JTAG Intel FPGA IP Core User Guide (UG-SLDVRTL): SLD hub, `USER0`/`USER1`, `HUB_INFO` (used by `projects/08_jtag_i2c`; the intel.com pages returned 404 on 2026-12-11, the 2021.08.12 edition was read from a third-party PDF mirror) |
+| <https://www.intel.com/content/www/us/en/docs/programmable/683461/> | Arria 10 Core Fabric and General Purpose I/Os Handbook (JTAG instruction codes, Table 9-2) |
 
 ## Tools that help
 
