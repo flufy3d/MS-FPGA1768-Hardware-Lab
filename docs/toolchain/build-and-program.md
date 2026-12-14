@@ -40,8 +40,8 @@ Verify the JTAG chain first:
 
 ```powershell
 jtagconfig
-# 1) Microsoft Catapult v3 (64) [USB-0]
-#  02E060DD   10AX115
+# 1) Microsoft Catapult (64) [USB-0]
+#   02E060DD   10AT115S(1|2)
 ```
 
 ## Measured timings (lab card, 2026-11-17)

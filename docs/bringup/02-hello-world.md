@@ -41,8 +41,8 @@ Select-String -Path projects\01_hello_world\output_files\hello_world.sta.rpt `
 
 ```powershell
 jtagconfig
-# 1) Microsoft Catapult v3 (64) [USB-0]
-#  02E060DD   10AX115
+# 1) Microsoft Catapult (64) [USB-0]
+#   02E060DD   10AT115S(1|2)
 
 .\scripts\program.ps1 -Sof projects\01_hello_world\output_files\hello_world.sof
 ```

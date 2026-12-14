@@ -49,8 +49,8 @@ jtagconfig
 Expected output:
 
 ```
-1) Microsoft Catapult v3 (64) [USB-0]
- 02E060DD   10AX115
+1) Microsoft Catapult (64) [USB-0]
+  02E060DD   10AT115S(1|2)
 ```
 
 The name comes from the plugin; the IDCODE should be `0x02E060DD`.

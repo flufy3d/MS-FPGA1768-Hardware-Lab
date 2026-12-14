@@ -29,12 +29,14 @@ jtagconfig
 ## Expected output
 
 ```
-1) Microsoft Catapult v3 (64) [USB-0]
- 02E060DD   10AX115
+1) Microsoft Catapult (64) [USB-0]
+  02E060DD   10AT115S(1|2)
 ```
 
 The cable name is defined by the plugin DLL; the important part is the **IDCODE
 `0x02E060DD`** and a single device in the chain.
+Quartus names this IDCODE `10AT115` (Arria 10 GT 1150) although the designs target
+`10AX115`; this is expected, see [fpga.md](../hardware/fpga.md#gx-1150-or-gt-1150-idcode-naming).
 
 `jtagconfig --enum` prints a more verbose list, and `jtagconfig --version` confirms the
 server is alive.

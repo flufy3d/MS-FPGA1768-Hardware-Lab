@@ -1,7 +1,7 @@
 # FPGA, configuration and JTAG identity
 
 > Status: verified (IDCODE, device acceptance) / reported (part equivalence)
-> Last verified: 2026-11-17
+> Last verified: 2026-12-14 (IDCODE on a second card; GX/GT naming note added)
 
 ## The part number puzzle
 
@@ -31,7 +31,7 @@ non-standard name, use `10AX115N4F40E3SG` — the pinout is identical.
 JTAG IDCODE is the reliable way to identify the silicon:
 
 ```
-IDCODE 0x02E060DD   ← Arria 10 10AX115
+IDCODE 0x02E060DD   ← Arria 10, 1150 K LE die (see "GX 1150 or GT 1150?" below)
 ```
 
 `jtagconfig` prints this after a successful scan. Anything else (e.g. `0x02E0...` variants
@@ -86,6 +86,39 @@ set_global_assignment -name USE_CONFIGURATION_DEVICE ON
 set_global_assignment -name ACTIVE_SERIAL_CLOCK FREQ_100MHZ
 set_global_assignment -name RESERVE_DATA0_AFTER_CONFIGURATION "USE AS REGULAR IO"
 ```
+
+## GX 1150 or GT 1150? (IDCODE naming)
+
+> Status: verified (what the tools print and accept) / reported (what the sources say) /
+> unknown (which ordering variant the silicon is)
+
+The IDCODE `0x02E060DD` is read on both cards of this lab (first card 2026-11-17, second
+card 2026-12-11 and 2026-12-14). The sources do not name it the way the rest of this
+repository does (`10AX115`, Arria 10 **GX** 1150):
+
+| Source | What it says about `0x02E060DD` | Status |
+|--------|----------------------------------|--------|
+| `jtagconfig`, Quartus Prime Pro 25.1 | prints `02E060DD   10AT115S(1\|2)` — Arria 10 **GT** 1150 | verified 2026-11-17, 2026-12-14 |
+| *Arria 10 Core Fabric and General Purpose I/Os Handbook*, JTAG chapter, Table 9-1 | GT 1150 = `0x02E060DD`; GX 1150 = `0x02E860DD` | reported |
+| openFPGALoader `src/part.hpp` | `0x02e060dd` "GT1150"; `0x02e660dd` "GX1150" (a third value for GX) | reported |
+| `quartus_pgm` | loads `.sof` files compiled for `10AXF40AA` (base device `10AX115`) into this card without an IDCODE complaint, in every project of this repository | verified |
+
+What follows from this:
+
+- GX 1150 and GT 1150 are listed with the same core fabric (1,150 K logic elements,
+  427,200 ALMs, 1,518 DSP blocks, 2,713 M20K blocks; the fitter reports these totals for
+  `10AXF40AA`). Logic, DSP and memory performance depend on the speed grade, not on GX
+  versus GT (reported, Arria 10 product table).
+- The difference between GX and GT is in the transceivers: GT devices have channels rated
+  above the GX limit (reported up to 25.8 Gbps versus 17.4 Gbps chip-to-chip for GX). The
+  designs here compile for a GX part, so Quartus applies the GX limits. No use on this card
+  needs more: PCIe Gen3 runs at 8 Gbps per lane and 40G QSFP+ at 10.3125 Gbps per lane.
+- Which ordering variant `10AXF40GAA` really is, and whether its transceivers meet GT
+  rates, is `unknown`. Testing it would need a design compiled for a GT part in this
+  package; whether Quartus offers one was not checked.
+
+The hardware facts registry in AGENTS.md keeps "10AX115 class": every build and every
+pin of this repository uses that device, and it works.
 
 ## Device resources (10AX115 class)
 
