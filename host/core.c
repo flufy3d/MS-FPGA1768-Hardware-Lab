@@ -138,6 +138,7 @@ static const char *cap_name(uint32_t cap)
     case CAP_PR:    return "PR (CAPS bit 2)";
     case CAP_FLASH: return "flash window (CAPS bit 3)";
     case CAP_DMA:   return "DMA (CAPS bit 4)";
+    case CAP_HEATER: return "heater (CAPS bit 5)";
     default:        return "unknown capability";
     }
 }

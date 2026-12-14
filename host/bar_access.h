@@ -1,9 +1,13 @@
 /*
  * bar_access.h — minimal BAR0 access layer for the lab's PCIe designs
  *
- * One implementation per host OS:
- *   bar_linux.c    mmap() of /sys/bus/pci/devices/<BDF>/resource0 (no driver needed)
- *   bar_windows.c  the KMDF test driver in projects/02_pcie_pio/driver (IOCTLs)
+ * bar.c dispatches to one of two transports (bar_backend.h):
+ *   PCIe (default), one implementation per host OS:
+ *     bar_linux.c    mmap() of /sys/bus/pci/devices/<BDF>/resource0 (no driver needed)
+ *     bar_windows.c  the KMDF test driver in projects/02_pcie_pio/driver (IOCTLs)
+ *   JTAG (bar_use_jtag, `fpga1768 --jtag`):
+ *     bar_jtag.c     Virtual JTAG node of a JTAG-only design (projects/08_jtag_i2c)
+ *                    through the on-board FT232H; FTDI D2XX library loaded at run time
  *
  * Only aligned 32-bit accesses are supported; that is all the BAR0 register
  * banks of the lab's projects need.
@@ -25,8 +29,13 @@ typedef struct bar_info {
     uint32_t bar_length;      /* BAR0 length in bytes */
     int      link_speed;      /* 1 = 2.5 GT/s, 2 = 5 GT/s, 3 = 8 GT/s; -1 unknown */
     int      link_width;      /* lanes; -1 unknown */
-    char     location[128];   /* PCI address or device path */
+    char     location[256];   /* PCI address, device path, or JTAG chain summary */
+    int      jtag;            /* 1: JTAG transport (no link, no BAR address) */
 } bar_info_t;
+
+/* Select the JTAG transport before bar_open. tck_hz: TCK frequency (0 = default). */
+void bar_use_jtag(unsigned tck_hz);
+int  bar_is_jtag(void);
 
 /*
  * Open BAR0 of the lab device (1172:E003).

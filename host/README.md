@@ -10,11 +10,20 @@
 > engine and then verified on the card on 2026-11-20 (`dma info`, `run`, `bench`; see
 > [lab-log/2026-11-20-dma.md](../lab-log/2026-11-20-dma.md)); the data-error and timeout
 > paths are tested on the mock only. Linux backend built, not tested on hardware; it has
-> no DMA support.
+> no DMA support. The JTAG transport (`--jtag`, `bar_jtag.c`), the heater module
+> (`cap_heater.c`) and the `i2c sensors --watch/--csv/--rsense` options (2026-12-11) are
+> built on Windows and Linux, tested offline against a scratch `ftd2xx.dll` that emulates
+> the FT232H MPSSE engine, the JTAG TAP, an SLD hub with one node and the project 08
+> bridge, and **verified on the card on 2026-12-11 and 2026-12-14** (Windows backend,
+> second card, external 12 V supply, project 08: `probe`, `i2c scan/sensors`, MP2953B
+> telemetry, `heater` levels 0–8 with `sensors --watch --csv`; see
+> [lab-log/2026-12-14-08-jtag-i2c.md](../lab-log/2026-12-14-08-jtag-i2c.md)). The Linux
+> JTAG backend (`libftd2xx.so`) is built, not tested on hardware.
 > Source: written for this repository
 
 A portable C99 command-line tool for the lab's PCIe designs (vendor/device ID
-`0x1172` / `0xE003`, projects 03 and up). It was written for
+`0x1172` / `0xE003`, projects 03 and up), and — with `--jtag` — for designs that are
+reached over JTAG only ([08_jtag_i2c](../projects/08_jtag_i2c/)). It was written for
 [04_pcie_hot_update](../projects/04_pcie_hot_update/) as `pcie_hot_update` and moved here
 on 2026-11-18 so that later projects share one BAR0 access layer, one PR loader and one
 temperature readout. There is **one host binary for the whole repository**; what it may do
@@ -28,7 +37,9 @@ profile.
 | core | `fpga1768.c` | command line, dispatch, `list`, `probe`, `info`, `read`/`write`, `selftest` |
 | | `core.c` | BAR0 access, profile selection by SHELL_ID, CAPS checks, built-in legacy profile |
 | | `profile.c`, `profile.h` | INI parser, profile search path, CAPS bit names |
-| | `bar_access.h`, `bar_windows.c`, `bar_linux.c` | enumerate `1172:E003`, map BAR0, link info, timing helpers |
+| | `bar_access.h`, `bar.c`, `bar_backend.h` | transport-independent register API; `bar.c` dispatches to PCIe or JTAG |
+| | `bar_windows.c`, `bar_linux.c` | PCIe: enumerate `1172:E003`, map BAR0, link info, timing helpers |
+| | `bar_jtag.c` | JTAG (`--jtag`): FT232H MPSSE, SLD hub enumeration, Virtual JTAG register bridge of project 08 |
 | capability modules | `cap_temp.c` | die temperature (`temp`) |
 | | `cap_pr.c` | partial reconfiguration over PCIe (`load-pr`) |
 | | `cap_persona.c` | project 04 A + B persona test (`persona`) |
@@ -37,6 +48,7 @@ profile.
 | | `cap_i2c.c` | I2C master: scan, register reads, board sensors (`i2c ...`) |
 | | `cap_retimer.c` | DS250DF810 retimer on I2C bus 1: status, CDR bypass (`retimer ...`) |
 | | `cap_dma.c` | DMA throughput test: config-space MPS/MRRS, timed and verified transfers (`dma ...`) |
+| | `cap_heater.c` | heater load with FPGA-side over-temperature protection (`heater ...`, project 08) |
 | profiles | `profiles/<project>.ini` | per-project SHELL_ID, CAPS and every BAR0 offset the modules use |
 | | `sha256.c`, `sha256.h` | SHA-256 of loaded bitstreams and flash dumps |
 
@@ -76,6 +88,7 @@ CAPS bits:
 | 2 | PR (partial reconfiguration controller) | `load-pr`, `persona` |
 | 3 | flash window (read only) | `flash-dump` |
 | 4 | DMA (descriptor engine, pattern generator/checker, loopback RAM) | `dma run`, `dma bench`, `dma info` |
+| 5 | heater (switchable load, trip latch, watchdog; project 08) | `heater ...` |
 
 A command whose capability bit is missing stops with exit code 3 and names the command,
 the missing capability, the profile and the CAPS value, for example:
@@ -104,6 +117,7 @@ One INI file per project, named after the project directory:
 | [`profiles/05_ddr4.ini`](profiles/05_ddr4.ini) | [projects/05_ddr4](../projects/05_ddr4/) | `0x53480501` | `0x0D` DDR4, PR, flash window |
 | [`profiles/06_i2c_telemetry.ini`](profiles/06_i2c_telemetry.ini) | [projects/06_i2c_telemetry](../projects/06_i2c_telemetry/) | `0x49323036` | `0x06` I2C, PR |
 | [`profiles/07_dma.ini`](profiles/07_dma.ini) | [projects/07_dma](../projects/07_dma/) | `0x444D4137` | `0x10` DMA |
+| [`profiles/08_jtag_i2c.ini`](profiles/08_jtag_i2c.ini) | [projects/08_jtag_i2c](../projects/08_jtag_i2c/) (`--jtag`) | `0x4A323038` | `0x22` I2C, heater |
 
 ```ini
 [profile]
@@ -159,7 +173,7 @@ is `unknown`.
 ## Commands
 
 ```
-fpga1768 [--bdf BDF] [--profile NAME] <command>
+fpga1768 [--jtag] [--tck HZ] [--bdf BDF] [--profile NAME] <command>
   list                 list the profiles found and the search path (no device needed)
   probe                read only: SHELL_ID -> profile, CAPS/CAPS2 vs profile, profile
                        keys, and a sanity read of each capability's registers
@@ -173,8 +187,46 @@ fpga1768 [--bdf BDF] [--profile NAME] <command>
   i2c status|scan|read|preg|sensors|speed   [I2C]  ('i2c help')
   retimer status [CH] | bypass CH|all on|off [I2C]  ('retimer help')
   dma info | run [opts] | bench [opts]       [DMA]  ('dma help')
+  heater [status] | LEVEL | clear | wdog SEC [HEATER] ('heater help')
   selftest             offline checks (SHA-256 test vector, every profile file)
 ```
+
+I2C sensors: `i2c sensors [--watch SEC] [--count N] [--csv FILE] [--rsense MOHM --cl gnd|vdd]`.
+Without options one human-readable reading (as before). `--watch` prints one CSV line every
+SEC seconds (`time, elapsed_s, die_c, tmp411_local_c, tmp411_remote_c, vin_v, vout_v,
+lm25066_c, iin_raw, pin_raw, iin_a, pin_w, vr_vin_v, vr_vout_v, vr_iout_a, vr_pout_w,
+vr_temp_c`, plus the heater state when CAPS bit 5 is set) and appends it to FILE; the
+header line is written only into an empty file. When the profile has `i2c.vr`, the
+MP2953B core regulator is read too (read only: `0x88 0x8B 0x8C 0x96 0x8D`; LINEAR11, VOUT
+as a VR12.5 VID — formats `reported` from the PMBus and Intel VR specifications). A device
+that does not answer is shown as `no answer` and makes the single reading exit with code 4;
+the other values are still printed. `--rsense` / `--cl` convert `MFR_READ_IIN` / `MFR_READ_PIN` with the
+LM25066 datasheet coefficients (Table 41); the sense resistor and the CL pin of this card
+are `unknown`, so the converted values are only as good as those two inputs.
+
+## JTAG transport (`--jtag`)
+
+For designs without PCIe (project 08: card on an external supply, no host slot). Every
+register access goes over the card's FT232H (`0403:6014`) in MPSSE mode to the design's
+Virtual JTAG node; offsets, profiles and commands are the same as over PCIe, selected by
+SHELL_ID. No Quartus software is used at run time.
+
+- **Driver**: the FTDI D2XX library, loaded at run time (`ftd2xx.dll` on Windows — the
+  driver the Quartus JTAG plugin also needs; `libftd2xx.so` on Linux). Not `libusb`:
+  replacing the driver with WinUSB would break `quartus_pgm`.
+- **Pins**: as in `scripts/jtag_mpsse_idcode.py` (ADBUS0 TCK, 1 TDI, 2 TDO, 3 TMS). The
+  tool drives only those three outputs; all other FT232H pins, including the high byte
+  that reaches the FPGA configuration pins, stay inputs.
+- **TCK**: 6 MHz by default, `--tck HZ` (100 kHz–30 MHz).
+- **Quartus JTAG server**: it holds the FT232H while it runs. The tool detects it (Windows
+  service `JTAGServer`, `jtagserver.exe`, `jtagd`) and says how to stop it
+  (`sc stop JTAGServer`, elevated). `jtagconfig` and `quartus_pgm` start it again.
+- **Protocol**: IR length 10, `USER1` = `0x00E`, `USER0` = `0x00C`; SLD hub enumeration
+  from `HUB_INFO` and the node-info words; the first node with ID `0x08` (Virtual JTAG) is
+  used. Sources and the 56-bit request/response format: [projects/08_jtag_i2c/README.md](../projects/08_jtag_i2c/README.md#jtag-access-path).
+- One register access is one USB round trip (request scan, idle clocks, response scan).
+- `info`/`probe` print the JTAG chain summary (IDCODE, hub, nodes) instead of link and
+  BAR. Commands that need PCIe (`load-pr`, `dma`) are refused by their CAPS bit.
 
 DMA (`dma ...`, project 07):
 
@@ -210,7 +262,7 @@ I2C commands (`BUS` is 1 or 2; addresses, registers and pages in hex; `LEN` deci
 | `i2c status` | none | no |
 | `i2c scan BUS [FIRST LAST]` | `S addr+R byte P` per address (0x08–0x77); stops at the first timeout; refuses to start if a line reads low | no |
 | `i2c read BUS ADDR REG [LEN]` | `S addr+W REG Sr addr+R data P` (1–28 bytes) | only the register pointer |
-| `i2c sensors` | TMP411 `0x03 0x00 0x15 0x01 0x10`, LM25066 `0x88 0x8B 0x8D 0xD1 0xD2` | only the register pointer |
+| `i2c sensors` | TMP411 `0x03 0x00 0x15 0x01 0x10`, LM25066 `0x88 0x8B 0x8D 0xD1 0xD2`, MP2953B `0x88 0x8B 0x8C 0x96 0x8D` (if `i2c.vr`) | only the register pointer |
 | `i2c preg BUS ADDR PAGE REG [LEN]` | `S addr+W 0xFF PAGE P`, then a read | **yes, register `0xFF`**; only for addresses in the profile's `i2c.preg_allow` |
 | `i2c speed KHZ [CMD ...]` | none (sets `SCL_DIV`, kept until reload) | no |
 

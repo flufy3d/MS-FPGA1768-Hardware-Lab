@@ -3,8 +3,9 @@
 #
 #   .\build.ps1        ->  build\fpga1768.exe
 #
-# The Windows backend talks to the KMDF test driver in
-# projects/02_pcie_pio/driver; install that driver first.
+# The Windows PCIe backend talks to the KMDF test driver in
+# projects/02_pcie_pio/driver; install that driver first. The JTAG transport
+# (--jtag) loads ftd2xx.dll (FTDI D2XX driver) at run time.
 
 [CmdletBinding()]
 param()
@@ -30,9 +31,9 @@ try {
     # Core, capability modules, Windows backend. Keep in sync with Makefile.
     $src = @('fpga1768.c', 'core.c', 'profile.c',
              'cap_temp.c', 'cap_pr.c', 'cap_persona.c', 'cap_ddr.c', 'cap_flash.c', 'cap_i2c.c', 'cap_retimer.c',
-             'cap_dma.c',
-             'sha256.c', 'bar_windows.c')
-    & $cc -O2 -Wall -Wextra -std=c99 -static -o $exe @src -lsetupapi
+             'cap_dma.c', 'cap_heater.c',
+             'sha256.c', 'bar.c', 'bar_windows.c', 'bar_jtag.c')
+    & $cc -O2 -Wall -Wextra -std=c99 -static -o $exe @src -lsetupapi -ladvapi32
     if ($LASTEXITCODE -ne 0) { throw "$cc failed with exit code $LASTEXITCODE" }
 } finally {
     Pop-Location

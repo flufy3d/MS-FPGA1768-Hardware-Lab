@@ -24,10 +24,11 @@
 #include <unistd.h>
 
 #include "bar_access.h"
+#include "bar_backend.h"
 
 #define SYSFS_PCI "/sys/bus/pci/devices"
 
-struct bar {
+struct pcie {
     int                fd;
     volatile uint32_t *base;
     size_t             length;
@@ -81,7 +82,7 @@ static int find_device(char *bdf, size_t len)
     return found;
 }
 
-int bar_open(bar_t **out, const char *select)
+int pcie_open(pcie_t **out, const char *select)
 {
     char bdf[64];
     *out = NULL;
@@ -133,7 +134,7 @@ int bar_open(bar_t **out, const char *select)
         return -1;
     }
 
-    bar_t *b = calloc(1, sizeof(*b));
+    pcie_t *b = calloc(1, sizeof(*b));
     if (!b) {
         munmap(p, (size_t)st.st_size);
         close(fd);
@@ -147,7 +148,7 @@ int bar_open(bar_t **out, const char *select)
     return 0;
 }
 
-void bar_close(bar_t *b)
+void pcie_close(pcie_t *b)
 {
     if (!b)
         return;
@@ -169,7 +170,7 @@ static int parse_speed(const char *s)
     return -1;
 }
 
-int bar_get_info(bar_t *b, bar_info_t *info)
+int pcie_get_info(pcie_t *b, bar_info_t *info)
 {
     char buf[128];
     memset(info, 0, sizeof(*info));
@@ -187,7 +188,7 @@ int bar_get_info(bar_t *b, bar_info_t *info)
     return 0;
 }
 
-static int check_offset(bar_t *b, uint32_t offset)
+static int check_offset(pcie_t *b, uint32_t offset)
 {
     if ((offset & 3u) || (size_t)offset + 4 > b->length) {
         fprintf(stderr, "offset 0x%X outside BAR0 or unaligned\n", (unsigned)offset);
@@ -196,7 +197,7 @@ static int check_offset(bar_t *b, uint32_t offset)
     return 0;
 }
 
-int bar_read32(bar_t *b, uint32_t offset, uint32_t *value)
+int pcie_read32(pcie_t *b, uint32_t offset, uint32_t *value)
 {
     if (check_offset(b, offset))
         return -1;
@@ -204,7 +205,7 @@ int bar_read32(bar_t *b, uint32_t offset, uint32_t *value)
     return 0;
 }
 
-int bar_write32(bar_t *b, uint32_t offset, uint32_t value)
+int pcie_write32(pcie_t *b, uint32_t offset, uint32_t value)
 {
     if (check_offset(b, offset))
         return -1;
@@ -219,7 +220,7 @@ double plat_now(void)
     return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 }
 
-int bar_cfg_read32(bar_t *b, uint32_t offset, uint32_t *value)
+int pcie_cfg_read32(pcie_t *b, uint32_t offset, uint32_t *value)
 {
     char path[256];
     snprintf(path, sizeof(path), SYSFS_PCI "/%.63s/config", b->bdf);
@@ -247,20 +248,20 @@ static int no_dma(void)
     return -1;
 }
 
-int bar_dma_info(bar_t *b, bar_dma_info_t *info)
+int pcie_dma_info(pcie_t *b, bar_dma_info_t *info)
 {
     (void)b;
     memset(info, 0, sizeof(*info));
     return no_dma();
 }
 
-int bar_dma_alloc(bar_t *b, unsigned n, bar_dma_chunk_t *chunks, uint32_t *chunk_bytes)
+int pcie_dma_alloc(pcie_t *b, unsigned n, bar_dma_chunk_t *chunks, uint32_t *chunk_bytes)
 {
     (void)b; (void)n; (void)chunks; (void)chunk_bytes;
     return no_dma();
 }
 
-int bar_dma_free(bar_t *b)
+int pcie_dma_free(pcie_t *b)
 {
     (void)b;
     return no_dma();

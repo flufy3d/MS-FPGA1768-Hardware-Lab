@@ -5,7 +5,9 @@
  *   i2c scan BUS [FIRST LAST]          one-byte read probe of every address
  *   i2c read BUS ADDR REG [LEN]        write command byte, Sr, read LEN bytes
  *   i2c preg BUS ADDR PAGE REG [LEN]   write PAGE to register 0xFF, then read
- *   i2c sensors                        TMP411 and LM25066 readings (read only)
+ *   i2c sensors [--watch SEC] [--count N] [--csv FILE] [--rsense MOHM --cl gnd|vdd]
+ *                                      TMP411 and LM25066 readings (read only);
+ *                                      --watch prints one CSV line every SEC s
  *   i2c speed KHZ [COMMAND ...]        set SCL (reset value 100 kHz; the
  *                                      setting stays in the FPGA until reload)
  *
@@ -278,65 +280,304 @@ static int rd_bytes(int bus, unsigned addr, unsigned regb, unsigned len, uint8_t
     return rc;
 }
 
-static int cmd_sensors(void)
+/*
+ * One reading of the board sensors. TMP411 (datasheet: local 0x00 + 0x15,
+ * remote 0x01 + 0x10, config read 0x03, bit 2 = extended range with +64
+ * offset; low bytes [7:4] in 1/16 degC). LM25066 PMBus DIRECT format,
+ * datasheet Table 41: X = (Y * 10^-R - b) / m; VIN/VOUT m=22070 b=-1800 R=-2;
+ * TEMP m=16000 b=0 R=-3. Input current and power are MFR_READ_IIN (0xD1) and
+ * MFR_READ_PIN (0xD2); the standard 0x89 / 0x97 are NACKed by this part
+ * (measured 2026-11-19). Their coefficients depend on the sense resistor RS
+ * (mOhm) and the CL pin (Table 41): IIN m = 13661*RS b = -5200 (CL = GND) or
+ * m = 6854*RS b = -3100 (CL = VDD); PIN m = 736*RS b = -3300 (GND) or
+ * m = 369*RS b = -1900 (VDD); R = -2. RS and CL of this card are unknown, so
+ * they are converted only when given on the command line.
+ */
+typedef struct sample {
+    double   die;
+    int      tmp_ok, lm_ok;
+    uint8_t  cfg, lh, ll, rh, rl;
+    double   tl, tr;
+    unsigned raw[5];                    /* VIN VOUT TEMP IIN PIN */
+    double   vin, vout, ltemp;
+    int      vr_ok;                     /* MP2953B core VR (profile key i2c.vr) */
+    unsigned vr_raw[5];                 /* VIN VOUT IOUT POUT TEMP */
+    double   vr_vin, vr_vout, vr_iout, vr_pout, vr_temp;
+} sample_t;
+
+/*
+ * MP2953B (U26, FPGA core VR) telemetry, read only (AGENTS.md section 12:
+ * never write it; it has no PAGE command, so reads need no write). Command
+ * codes from the datasheet's PMBus command table (Rev. 1.02, p. 29): READ_VIN
+ * 88h, READ_VOUT 8Bh (VID format), READ_IOUT 8Ch, READ_POUT 96h,
+ * READ_TEMPERATURE 8Dh (Linear). The datasheet does not define the formats;
+ * used here (status reported): Linear = PMBus LINEAR11 (5-bit two's
+ * complement exponent N in [15:11], 11-bit two's complement mantissa Y,
+ * X = Y * 2^N); VID = Intel VR12.5 (V = 0.50 V + (VID - 1) * 10 mV, VID in
+ * [7:0], 0 = off). READ_IIN (89h) is not used: on the lab card it read
+ * 0.94 A at 12 V against 3 W output (2026-12-11), so its meaning is unclear.
+ */
+static const unsigned vr_cmd[5] = { 0x88, 0x8B, 0x8C, 0x96, 0x8D };
+
+static double linear11(unsigned w)
+{
+    int n = (int)((w >> 11) & 0x1Fu);
+    int y = (int)(w & 0x7FFu);
+    if (n > 15) n -= 32;
+    if (y > 1023) y -= 2048;
+    double x = (double)y;
+    for (; n > 0; n--) x *= 2.0;
+    for (; n < 0; n++) x /= 2.0;
+    return x;
+}
+
+static double vr125_vid(unsigned w)
+{
+    unsigned vid = w & 0xFFu;
+    return vid ? 0.50 + (double)(vid - 1) * 0.010 : 0.0;
+}
+
+static const unsigned lm_cmd[5] = { 0x88, 0x8B, 0x8D, 0xD1, 0xD2 };
+
+static double direct(unsigned y, double m, double b, int r)
+{
+    double scale = 1.0;
+    for (int k = 0; k < -r; k++)
+        scale *= 10.0;
+    return ((double)y * scale - b) / m;
+}
+
+static int read_sample(sample_t *s)
 {
     int bus = (int)reg("i2c.sensor_bus");
     unsigned tmp = reg("i2c.tmp411"), lm = reg("i2c.lm25066");
     int bad = 0;
     uint8_t d[4];
 
-    printf("FPGA die (internal sensor): %.1f degC\n", temp_now());
-
-    /* TMP411 (datasheet: local 0x00 + 0x15, remote 0x01 + 0x10, config read 0x03,
-       bit 2 = extended range with +64 offset; low bytes [7:4] in 1/16 degC). */
-    uint8_t cfg, lh, ll, rh, rl;
-    if (rd_bytes(bus, tmp, 0x03, 1, &cfg) || rd_bytes(bus, tmp, 0x00, 1, &lh) ||
-        rd_bytes(bus, tmp, 0x15, 1, &ll) || rd_bytes(bus, tmp, 0x01, 1, &rh) ||
-        rd_bytes(bus, tmp, 0x10, 1, &rl)) {
+    memset(s, 0, sizeof(*s));
+    s->die = temp_now();
+    if (rd_bytes(bus, tmp, 0x03, 1, &s->cfg) || rd_bytes(bus, tmp, 0x00, 1, &s->lh) ||
+        rd_bytes(bus, tmp, 0x15, 1, &s->ll) || rd_bytes(bus, tmp, 0x01, 1, &s->rh) ||
+        rd_bytes(bus, tmp, 0x10, 1, &s->rl)) {
         bad++;
     } else {
-        double off = (cfg & 0x04u) ? 64.0 : 0.0;
-        double tl = lh - off + (ll >> 4) / 16.0;
-        double tr = rh - off + (rl >> 4) / 16.0;
-        printf("TMP411  bus %d 0x%02X: config 0x%02X (%s range)\n", bus, tmp, cfg,
-               (cfg & 0x04u) ? "extended" : "standard");
-        printf("  local  0x00=0x%02X 0x15=0x%02X -> %.2f degC\n", lh, ll, tl);
-        printf("  remote 0x01=0x%02X 0x10=0x%02X -> %.2f degC%s\n", rh, rl, tr,
-               (rl & 0x02u) ? "  (open-diode flag set)" : "");
+        double off = (s->cfg & 0x04u) ? 64.0 : 0.0;
+        s->tl = s->lh - off + (s->ll >> 4) / 16.0;
+        s->tr = s->rh - off + (s->rl >> 4) / 16.0;
+        s->tmp_ok = 1;
+    }
+    s->lm_ok = 1;
+    for (unsigned i = 0; i < 5; i++) {
+        if (rd_bytes(bus, lm, lm_cmd[i], 2, d)) {
+            bad++;
+            s->lm_ok = 0;
+            break;          /* absent (e.g. unpowered): one message, not five */
+        }
+        s->raw[i] = (unsigned)(d[0] | (d[1] << 8));
+    }
+    s->vin = direct(s->raw[0], 22070.0, -1800.0, -2);
+    s->vout = direct(s->raw[1], 22070.0, -1800.0, -2);
+    s->ltemp = direct(s->raw[2], 16000.0, 0.0, -3);
+
+    if (has_key("i2c.vr")) {
+        unsigned vr = reg("i2c.vr");
+        s->vr_ok = 1;
+        for (unsigned i = 0; i < 5; i++) {
+            if (rd_bytes(bus, vr, vr_cmd[i], 2, d)) {
+                bad++;
+                s->vr_ok = 0;
+                break;
+            }
+            s->vr_raw[i] = (unsigned)(d[0] | (d[1] << 8));
+        }
+        if (s->vr_ok) {
+            s->vr_vin = linear11(s->vr_raw[0]);
+            s->vr_vout = vr125_vid(s->vr_raw[1]);
+            s->vr_iout = linear11(s->vr_raw[2]);
+            s->vr_pout = linear11(s->vr_raw[3]);
+            s->vr_temp = linear11(s->vr_raw[4]);
+        }
+    }
+    return bad;
+}
+
+/* rs_mohm <= 0: not converted. cl_vdd: CL pin tied to VDD (else GND). */
+static int iin_pin(const sample_t *s, double rs_mohm, int cl_vdd, double *a, double *w)
+{
+    if (rs_mohm <= 0.0)
+        return 0;
+    *a = direct(s->raw[3], (cl_vdd ? 6854.0 : 13661.0) * rs_mohm, cl_vdd ? -3100.0 : -5200.0, -2);
+    *w = direct(s->raw[4], (cl_vdd ? 369.0 : 736.0) * rs_mohm, cl_vdd ? -1900.0 : -3300.0, -2);
+    return 1;
+}
+
+static void print_sample(const sample_t *s, double rs_mohm, int cl_vdd)
+{
+    int bus = (int)reg("i2c.sensor_bus");
+    unsigned tmp = reg("i2c.tmp411"), lm = reg("i2c.lm25066");
+    static const char *names[5] = { "READ_VIN ", "READ_VOUT", "READ_TEMP", "READ_IIN ", "READ_PIN " };
+
+    printf("FPGA die (internal sensor): %.1f degC\n", s->die);
+    if (s->tmp_ok) {
+        printf("TMP411  bus %d 0x%02X: config 0x%02X (%s range)\n", bus, tmp, s->cfg,
+               (s->cfg & 0x04u) ? "extended" : "standard");
+        printf("  local  0x00=0x%02X 0x15=0x%02X -> %.2f degC\n", s->lh, s->ll, s->tl);
+        printf("  remote 0x01=0x%02X 0x10=0x%02X -> %.2f degC%s\n", s->rh, s->rl, s->tr,
+               (s->rl & 0x02u) ? "  (open-diode flag set)" : "");
+    }
+    if (has_key("i2c.vr")) {
+        printf("MP2953B bus %d 0x%02X (FPGA core VR, read only):", bus, (unsigned)reg("i2c.vr"));
+        if (!s->vr_ok)
+            printf(" no answer\n");
+        else
+            printf("\n  READ_VIN  0x88 = 0x%04X -> %.3f V\n"
+                   "  READ_VOUT 0x8B = 0x%04X -> %.3f V (VR12.5 VID 0x%02X)\n"
+                   "  READ_IOUT 0x8C = 0x%04X -> %.2f A\n"
+                   "  READ_POUT 0x96 = 0x%04X -> %.2f W\n"
+                   "  READ_TEMP 0x8D = 0x%04X -> %.1f degC\n",
+                   s->vr_raw[0], s->vr_vin, s->vr_raw[1], s->vr_vout, s->vr_raw[1] & 0xFFu,
+                   s->vr_raw[2], s->vr_iout, s->vr_raw[3], s->vr_pout, s->vr_raw[4], s->vr_temp);
+    }
+    printf("LM25066 bus %d 0x%02X:", bus, lm);
+    if (!s->lm_ok) {
+        printf(" no answer (values not shown)\n");
+        return;
+    }
+    printf("\n");
+    double vals[3] = { s->vin, s->vout, s->ltemp };
+    for (unsigned i = 0; i < 3; i++)
+        printf("  %s 0x%02X = 0x%04X -> %.3f %s\n", names[i], lm_cmd[i], s->raw[i], vals[i],
+               i == 2 ? "degC" : "V");
+    double a, w;
+    int conv = iin_pin(s, rs_mohm, cl_vdd, &a, &w);
+    for (unsigned i = 3; i < 5; i++) {
+        if (conv)
+            printf("  %s 0x%02X = 0x%04X -> %.3f %s (RS %.3f mOhm, CL = %s: assumed, not verified)\n",
+                   names[i], lm_cmd[i], s->raw[i], i == 3 ? a : w, i == 3 ? "A" : "W", rs_mohm,
+                   cl_vdd ? "VDD" : "GND");
+        else
+            printf("  %s 0x%02X = 0x%04X (raw; coefficient needs the sense resistor value)\n",
+                   names[i], lm_cmd[i], s->raw[i]);
+    }
+}
+
+static void csv_line(FILE *f, const sample_t *s, double t, double rs_mohm, int cl_vdd,
+                     const char *extra)
+{
+    char ts[32];
+    double a = 0, w = 0;
+    int conv = iin_pin(s, rs_mohm, cl_vdd, &a, &w);
+    plat_timestamp(ts, sizeof(ts));
+    fprintf(f, "%s,%.1f,%.1f,", ts, t, s->die);
+    if (s->tmp_ok)
+        fprintf(f, "%.2f,%.2f,", s->tl, s->tr);
+    else
+        fprintf(f, ",,");
+    if (s->lm_ok)
+        fprintf(f, "%.3f,%.3f,%.2f,%u,%u,", s->vin, s->vout, s->ltemp, s->raw[3], s->raw[4]);
+    else
+        fprintf(f, ",,,,,");
+    if (conv && s->lm_ok)
+        fprintf(f, "%.3f,%.3f", a, w);
+    else
+        fprintf(f, ",");
+    if (s->vr_ok)
+        fprintf(f, ",%.3f,%.3f,%.2f,%.2f,%.1f", s->vr_vin, s->vr_vout, s->vr_iout, s->vr_pout,
+                s->vr_temp);
+    else
+        fprintf(f, ",,,,,");
+    fprintf(f, "%s\n", extra);
+    fflush(f);
+}
+
+/*
+ * i2c sensors [--watch SEC] [--count N] [--csv FILE] [--rsense MOHM --cl gnd|vdd]
+ * Without --watch: one human-readable reading. With --watch: one CSV line
+ * every SEC seconds on stdout (and appended to FILE), until COUNT lines or
+ * Ctrl+C.
+ */
+static int cmd_sensors(int argc, char **argv)
+{
+    double interval = 0.0, rs = 0.0;
+    long count = 0;
+    int cl_vdd = -1;
+    const char *csv = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--watch") && i + 1 < argc)
+            interval = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--count") && i + 1 < argc)
+            count = atol(argv[++i]);
+        else if (!strcmp(argv[i], "--csv") && i + 1 < argc)
+            csv = argv[++i];
+        else if (!strcmp(argv[i], "--rsense") && i + 1 < argc)
+            rs = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--cl") && i + 1 < argc) {
+            i++;
+            if (!strcmp(argv[i], "gnd"))
+                cl_vdd = 0;
+            else if (!strcmp(argv[i], "vdd"))
+                cl_vdd = 1;
+            else {
+                fprintf(stderr, "i2c sensors: --cl is gnd or vdd\n");
+                return 2;
+            }
+        } else {
+            fprintf(stderr, "i2c sensors: unknown option '%s'\n", argv[i]);
+            return 2;
+        }
+    }
+    if ((rs > 0.0) != (cl_vdd >= 0)) {
+        fprintf(stderr, "i2c sensors: --rsense and --cl go together (both unknown on this card "
+                        "until measured)\n");
+        return 2;
+    }
+    if (cl_vdd < 0)
+        cl_vdd = 0;
+
+    sample_t s;
+    if (interval <= 0.0 && !csv) {
+        int bad = read_sample(&s);
+        print_sample(&s, rs, cl_vdd);
+        return bad ? 4 : 0;
     }
 
-    /* LM25066 PMBus DIRECT format, datasheet Table 41:
-       X = (Y * 10^-R - b) / m; VIN/VOUT m=22070 b=-1800 R=-2; TEMP m=16000 b=0 R=-3.
-       Input current and power are manufacturer commands MFR_READ_IIN (0xD1) and
-       MFR_READ_PIN (0xD2); the standard 0x89 / 0x97 are NACKed by this part
-       (measured 2026-11-19). Their coefficients depend on the sense resistor
-       (unknown): raw only. */
-    static const struct { unsigned cmd; const char *name; double m, b; int r; } pm[] = {
-        { 0x88, "READ_VIN ", 22070.0, -1800.0, -2 },
-        { 0x8B, "READ_VOUT", 22070.0, -1800.0, -2 },
-        { 0x8D, "READ_TEMP", 16000.0,     0.0, -3 },
-        { 0xD1, "READ_IIN ",     0.0,     0.0,  0 },
-        { 0xD2, "READ_PIN ",     0.0,     0.0,  0 },
-    };
-    printf("LM25066 bus %d 0x%02X:\n", bus, lm);
-    for (unsigned i = 0; i < sizeof(pm) / sizeof(pm[0]); i++) {
-        if (rd_bytes(bus, lm, pm[i].cmd, 2, d)) {
-            bad++;
-            continue;
-        }
-        unsigned y = (unsigned)(d[0] | (d[1] << 8));
-        if (pm[i].m > 0) {
-            double scale = 1.0;
-            for (int k = 0; k < -pm[i].r; k++)
-                scale *= 10.0;
-            double x = ((double)y * scale - pm[i].b) / pm[i].m;
-            printf("  %s 0x%02X = 0x%04X -> %.3f %s\n", pm[i].name, pm[i].cmd, y, x,
-                   pm[i].cmd == 0x8D ? "degC" : "V");
-        } else {
-            printf("  %s 0x%02X = 0x%04X (raw; coefficient needs the sense resistor value)\n",
-                   pm[i].name, pm[i].cmd, y);
+    FILE *f = NULL;
+    if (csv) {
+        f = fopen(csv, "a");
+        if (!f) {
+            fprintf(stderr, "i2c sensors: cannot open %s\n", csv);
+            return 2;
         }
     }
+    char hdr[512];
+    snprintf(hdr, sizeof(hdr), "time,elapsed_s,die_c,tmp411_local_c,tmp411_remote_c,vin_v,vout_v,"
+             "lm25066_c,iin_raw,pin_raw,iin_a,pin_w,vr_vin_v,vr_vout_v,vr_iout_a,vr_pout_w,vr_temp_c%s",
+             heater_csv_header());
+    printf("%s\n", hdr);
+    /* Appending to an existing log: write the header only into an empty file. */
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        if (ftell(f) == 0)
+            fprintf(f, "%s\n", hdr);
+    }
+    double t0 = plat_now();
+    int bad = 0;
+    for (long n = 0;; n++) {
+        char extra[96];
+        bad += read_sample(&s) != 0;
+        heater_csv_fields(extra, sizeof(extra));
+        csv_line(stdout, &s, plat_now() - t0, rs, cl_vdd, extra);
+        if (f)
+            csv_line(f, &s, plat_now() - t0, rs, cl_vdd, extra);
+        if (interval <= 0.0 || (count > 0 && n + 1 >= count))
+            break;
+        double next = t0 + (n + 1) * interval;
+        double wait = next - plat_now();
+        if (wait > 0)
+            plat_sleep_ms((unsigned)(wait * 1000.0));
+    }
+    if (f)
+        fclose(f);
     return bad ? 4 : 0;
 }
 
@@ -348,7 +589,9 @@ static void i2c_help(void)
            "  i2c read BUS ADDR REG [LEN]       command byte, repeated start, read LEN (1-%u)\n"
            "  i2c preg BUS ADDR PAGE REG [LEN]  WRITES PAGE to register 0xFF first, then reads;\n"
            "                                    only for addresses in i2c.preg_allow\n"
-           "  i2c sensors                       TMP411 and LM25066 readings (read only)\n"
+           "  i2c sensors [--watch SEC] [--count N] [--csv FILE] [--rsense MOHM --cl gnd|vdd]\n"
+           "                                    TMP411 and LM25066 readings (read only); --watch\n"
+           "                                    prints CSV every SEC s (heater columns if present)\n"
            "  i2c speed KHZ [CMD ...]           set SCL, 10-400 kHz (kept until reload)\n"
            "BUS is 1 or 2; ADDR, PAGE, REG in hex; LEN decimal. Exit code 4 = NACK/timeout.\n",
            (unsigned)reg("i2c.max_len"));
@@ -388,8 +631,8 @@ int cmd_i2c(int argc, char **argv)
 
     if (!strcmp(sub, "status") && argc == 1)
         return cmd_status();
-    if (!strcmp(sub, "sensors") && argc == 1)
-        return cmd_sensors();
+    if (!strcmp(sub, "sensors"))
+        return cmd_sensors(argc, argv);
     if (!strcmp(sub, "scan") && (argc == 2 || argc == 4)) {
         unsigned first = 0x08, last = 0x77;
         if (parse_bus(argv[1], &bus))

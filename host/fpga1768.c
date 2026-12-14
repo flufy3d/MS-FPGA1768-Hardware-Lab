@@ -5,9 +5,12 @@
  * BAR0 + 0x00 and selects the matching profile (host/profiles/<project>.ini),
  * whose CAPS bits decide which capability modules may run. Runs on Linux
  * (sysfs mmap, bar_linux.c) and Windows (KMDF test driver, bar_windows.c).
+ * With --jtag the registers of a JTAG-only design (projects/08_jtag_i2c) are
+ * reached through its Virtual JTAG node over the on-board FT232H instead
+ * (bar_jtag.c); offsets, profiles and commands are the same.
  * See README.md in this directory and the README of each project.
  *
- *   fpga1768 [--bdf BDF] [--profile NAME] <command> [args]
+ *   fpga1768 [--jtag] [--tck HZ] [--bdf BDF] [--profile NAME] <command> [args]
  *
  *   list                 list the profiles found (no device needed)
  *   probe                check SHELL_ID, CAPS and the profile's offsets (read only)
@@ -23,6 +26,7 @@
  *   i2c ...              I2C master commands ('i2c help')
  *   retimer ...          DS250DF810 retimer status / bypass ('retimer help')
  *   dma ...              DMA throughput test ('dma help')
+ *   heater ...           heater load of project 08 ('heater help')
  *   selftest             offline checks (no device needed)
  */
 #include <stdio.h>
@@ -59,6 +63,8 @@ static const char *keys_dma[] = { "regs.port_index", "regs.dma_version", "regs.d
                                   "dma.d_last", "dma.beats", "dma.cycles", "dma.chk_err",
                                   "dma.chk_addr", "dma.chk_exp", "dma.chk_got", "dma.chk_beats",
                                   NULL };
+static const char *keys_heater[] = { "regs.heater_ctrl", "regs.heater_status", "regs.heater_limit",
+                                     "regs.heater_wdog", "regs.heater_sig", NULL };
 static const char *keys_i2c[] = { "regs.i2c_ctrl", "regs.i2c_addr", "regs.i2c_page", "regs.i2c_reg",
                                   "regs.i2c_len", "regs.i2c_data", "regs.i2c_status", "regs.i2c_div",
                                   "i2c.max_len", "i2c.clk_hz", "i2c.sensor_bus", "i2c.tmp411",
@@ -104,6 +110,8 @@ static int check_profile(const profile_t *p, uint32_t caps)
         bad += check_keys(p, "I2C", keys_i2c);
     if (caps & CAP_DMA)
         bad += check_keys(p, "DMA", keys_dma);
+    if (caps & CAP_HEATER)
+        bad += check_keys(p, "HEATER", keys_heater);
     return bad;
 }
 
@@ -244,6 +252,8 @@ static int cmd_probe(void)
     }
     if (g_caps & CAP_DMA)
         bad += dma_probe();
+    if (g_caps & CAP_HEATER)
+        bad += heater_probe();
 
 done:
     printf("Probe:    %s\n", bad ? "FAILED" : "OK");
@@ -322,7 +332,7 @@ static int cmd_selftest(void)
 
 static void usage(void)
 {
-    printf("usage: fpga1768 [--bdf BDF] [--profile NAME] <command> [args]\n\n"
+    printf("usage: fpga1768 [--jtag] [--tck HZ] [--bdf BDF] [--profile NAME] <command> [args]\n\n"
            "  list                 list the host profiles found (no device needed)\n"
            "  probe                check SHELL_ID, CAPS and the profile against the device\n"
            "  info                 device, link, BAR0 and all registers\n"
@@ -337,7 +347,10 @@ static void usage(void)
            "  i2c status|scan|read|preg|sensors|speed   I2C commands, 'i2c help'     [I2C]\n"
            "  retimer status|bypass   DS250DF810 retimer, 'retimer help'          [I2C]\n"
            "  dma info|run|bench   DMA throughput test, 'dma help'                    [DMA]\n"
+           "  heater [status|LEVEL|clear|wdog SEC]   heater load, 'heater help'       [HEATER]\n"
            "  selftest             offline checks (SHA-256, profile files)\n\n"
+           "--jtag reaches the registers over JTAG (on-board FT232H, Virtual JTAG node) instead\n"
+           "of PCIe, for JTAG-only designs (projects/08_jtag_i2c); --tck sets TCK (default 6 MHz).\n"
            "--bdf selects the PCI device on Linux (default: first %04x:%04x).\n"
            "--profile forces a profile (name or .ini path) instead of matching SHELL_ID.\n"
            "Profiles: $FPGA1768_PROFILES, <exe>/profiles, <exe>/../profiles, ./profiles,\n"
@@ -349,8 +362,17 @@ int main(int argc, char **argv)
 {
     const char *bdf = NULL, *force = NULL;
     int ai = 1;
-    while (ai + 1 < argc && argv[ai][0] == '-' && argv[ai][1] == '-') {
-        if (!strcmp(argv[ai], "--bdf"))
+    while (ai < argc && argv[ai][0] == '-' && argv[ai][1] == '-') {
+        if (!strcmp(argv[ai], "--jtag")) {
+            bar_use_jtag(0);
+            ai++;
+            continue;
+        }
+        if (ai + 1 >= argc)
+            break;
+        if (!strcmp(argv[ai], "--tck"))
+            bar_use_jtag((unsigned)atof(argv[ai + 1]));
+        else if (!strcmp(argv[ai], "--bdf"))
             bdf = argv[ai + 1];
         else if (!strcmp(argv[ai], "--profile"))
             force = argv[ai + 1];
@@ -413,6 +435,8 @@ int main(int argc, char **argv)
         rc = cmd_retimer(nargs, argv + ai);
     } else if (!strcmp(cmd, "dma")) {
         rc = cmd_dma(nargs, argv + ai);
+    } else if (!strcmp(cmd, "heater")) {
+        rc = cmd_heater(nargs, argv + ai);
     } else {
         usage();
         rc = 2;

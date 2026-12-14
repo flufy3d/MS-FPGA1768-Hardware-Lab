@@ -26,6 +26,7 @@
 
 #include "../projects/02_pcie_pio/driver/pcie_bar.h"
 #include "bar_access.h"
+#include "bar_backend.h"
 
 /* pciprop.h: {3AB22E31-8264-4B4E-9AF5-A8D2D8E33E62}, pid 9 / 10 */
 DEFINE_DEVPROPKEY(LAB_DEVPKEY_PciDevice_CurrentLinkSpeed,
@@ -33,7 +34,7 @@ DEFINE_DEVPROPKEY(LAB_DEVPKEY_PciDevice_CurrentLinkSpeed,
 DEFINE_DEVPROPKEY(LAB_DEVPKEY_PciDevice_CurrentLinkWidth,
     0x3ab22e31, 0x8264, 0x4b4e, 0x9a, 0xf5, 0xa8, 0xd2, 0xd8, 0xe3, 0x3e, 0x62, 10);
 
-struct bar {
+struct pcie {
     HANDLE          handle;
     HDEVINFO        devinfo;
     SP_DEVINFO_DATA devdata;
@@ -42,7 +43,7 @@ struct bar {
 
 static const GUID g_iface = GUID_DEVINTERFACE_PCIE_BAR;
 
-int bar_open(bar_t **out, const char *select)
+int pcie_open(pcie_t **out, const char *select)
 {
     (void)select;
     *out = NULL;
@@ -74,7 +75,7 @@ int bar_open(bar_t **out, const char *select)
                                    FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                                    OPEN_EXISTING, 0, NULL);
             if (h != INVALID_HANDLE_VALUE) {
-                bar_t *b = calloc(1, sizeof(*b));
+                pcie_t *b = calloc(1, sizeof(*b));
                 if (!b) {
                     CloseHandle(h);
                     free(detail);
@@ -100,7 +101,7 @@ int bar_open(bar_t **out, const char *select)
     return -1;
 }
 
-void bar_close(bar_t *b)
+void pcie_close(pcie_t *b)
 {
     if (!b)
         return;
@@ -109,7 +110,7 @@ void bar_close(bar_t *b)
     free(b);
 }
 
-static int dev_prop_u32(bar_t *b, const DEVPROPKEY *key)
+static int dev_prop_u32(pcie_t *b, const DEVPROPKEY *key)
 {
     DEVPROPTYPE type = 0;
     BYTE buf[8] = { 0 };
@@ -126,7 +127,7 @@ static int dev_prop_u32(bar_t *b, const DEVPROPKEY *key)
     return -1;
 }
 
-int bar_get_info(bar_t *b, bar_info_t *info)
+int pcie_get_info(pcie_t *b, bar_info_t *info)
 {
     PCIE_BAR_INFO raw;
     DWORD got = 0;
@@ -146,7 +147,7 @@ int bar_get_info(bar_t *b, bar_info_t *info)
     return 0;
 }
 
-int bar_read32(bar_t *b, uint32_t offset, uint32_t *value)
+int pcie_read32(pcie_t *b, uint32_t offset, uint32_t *value)
 {
     PCIE_BAR_ACCESS req = { offset, 0 }, rsp = { 0, 0 };
     DWORD got = 0;
@@ -159,7 +160,7 @@ int bar_read32(bar_t *b, uint32_t offset, uint32_t *value)
     return 0;
 }
 
-int bar_write32(bar_t *b, uint32_t offset, uint32_t value)
+int pcie_write32(pcie_t *b, uint32_t offset, uint32_t value)
 {
     PCIE_BAR_ACCESS req = { offset, value };
     DWORD got = 0;
@@ -180,7 +181,7 @@ static void report_old_driver(const char *what, DWORD err)
     fprintf(stderr, "\n");
 }
 
-int bar_cfg_read32(bar_t *b, uint32_t offset, uint32_t *value)
+int pcie_cfg_read32(pcie_t *b, uint32_t offset, uint32_t *value)
 {
     PCIE_BAR_ACCESS req = { offset, 0 }, rsp = { 0, 0 };
     DWORD got = 0;
@@ -193,7 +194,7 @@ int bar_cfg_read32(bar_t *b, uint32_t offset, uint32_t *value)
     return 0;
 }
 
-int bar_dma_info(bar_t *b, bar_dma_info_t *info)
+int pcie_dma_info(pcie_t *b, bar_dma_info_t *info)
 {
     PCIE_DMA_INFO raw;
     DWORD got = 0;
@@ -212,7 +213,7 @@ int bar_dma_info(bar_t *b, bar_dma_info_t *info)
     return 0;
 }
 
-int bar_dma_alloc(bar_t *b, unsigned n, bar_dma_chunk_t *chunks, uint32_t *chunk_bytes)
+int pcie_dma_alloc(pcie_t *b, unsigned n, bar_dma_chunk_t *chunks, uint32_t *chunk_bytes)
 {
     PCIE_DMA_ALLOC req;
     PCIE_DMA_CHUNKS *rsp = calloc(1, sizeof(*rsp));
@@ -241,7 +242,7 @@ int bar_dma_alloc(bar_t *b, unsigned n, bar_dma_chunk_t *chunks, uint32_t *chunk
     return (int)n;
 }
 
-int bar_dma_free(bar_t *b)
+int pcie_dma_free(pcie_t *b)
 {
     DWORD got = 0;
     if (!DeviceIoControl(b->handle, IOCTL_PCIE_BAR_DMA_FREE, NULL, 0, NULL, 0, &got, NULL)) {

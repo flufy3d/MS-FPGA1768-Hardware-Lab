@@ -35,6 +35,10 @@ int has_pr_controller(void)
 void print_link(const bar_info_t *i)
 {
     printf("Device:  %s\n", i->location);
+    if (i->jtag) {
+        printf("Link:    none (register access over JTAG)\n");
+        return;
+    }
     printf("IDs:     %04X:%04X\n", (unsigned)i->vendor_id, (unsigned)i->device_id);
     printf("BAR0:    0x%llX length 0x%X\n", (unsigned long long)i->bar_phys,
            (unsigned)i->bar_length);
