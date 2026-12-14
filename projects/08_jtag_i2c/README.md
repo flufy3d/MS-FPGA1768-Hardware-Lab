@@ -20,7 +20,7 @@ drives the FT232H directly through the FTDI D2XX driver.
 | Host link | Virtual JTAG node (`sld_virtual_jtag`, `ip/vjtag.ip`) over the on-board FT232H `0403:6014` |
 | SHELL_ID / CAPS | `0x4A323038` ("J208") / `0x00000022` (bit 1 I2C, bit 5 heater) |
 | Host profile | [host/profiles/08_jtag_i2c.ini](../../host/profiles/08_jtag_i2c.ini) |
-| Configuration | volatile `.sof` over JTAG. The tests did not write the configuration flash; a power cycle returns the card to its flash image |
+| Configuration | volatile `.sof` over JTAG, or a `.jic` in the configuration flash (`quartus_cpf -c -d EPCQL1024 -s 10AXF40AA -m ASx4`). The second card boots this design from flash since 2026-12-14 ([lab log addendum](../../lab-log/2026-12-14-08-jtag-i2c.md#addendum-2026-12-14-later-the-same-day-project-08-written-to-the-configuration-flash)) |
 | Status | **verified on hardware 2026-12-11 / 2026-12-14** (second card, external 12 V supply; JTAG register access, sensors, heater levels 0–8 — [lab log](../../lab-log/2026-12-14-08-jtag-i2c.md)). The over-temperature trip is verified in simulation only |
 | Prebuilt | `.sof`, Windows host tool and profile: GitHub release [`08_jtag_i2c-v1`](https://github.com/flufy3d/MS-FPGA1768-Hardware-Lab/releases/tag/08_jtag_i2c-v1) (see [Quick test](#quick-test-with-the-release)) |
 
