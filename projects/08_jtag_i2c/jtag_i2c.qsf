@@ -1,0 +1,91 @@
+# -------------------------------------------------------------------------- #
+# jtag_i2c.qsf — Microsoft FPGA 1768 / Catapult v3 "Longs Peak"
+#
+# No PCIe. A Virtual JTAG node gives the host register access over the
+# on-board FT232H (USB): SHELL_ID / CAPS, die temperature, an I2C master for
+# board buses 1 and 2 (open drain, 1.8 V), and a switchable heater load with
+# over-temperature protection. LEDs show a heartbeat and the heater level.
+#
+# Volatile JTAG configuration only. The configuration flash is not touched.
+# -------------------------------------------------------------------------- #
+
+set_global_assignment -name FAMILY "Arria 10"
+set_global_assignment -name DEVICE 10AXF40AA
+set_global_assignment -name TOP_LEVEL_ENTITY jtag_i2c
+set_global_assignment -name ORIGINAL_QUARTUS_VERSION 25.1.0
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
+set_global_assignment -name ERROR_CHECK_FREQUENCY_DIVISOR 1
+set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
+
+# Source files
+set_global_assignment -name SYSTEMVERILOG_FILE jtag_i2c.sv
+set_global_assignment -name SYSTEMVERILOG_FILE csr_regs.sv
+set_global_assignment -name SYSTEMVERILOG_FILE i2c_master.sv
+set_global_assignment -name SYSTEMVERILOG_FILE vjtag_bridge.sv
+set_global_assignment -name SYSTEMVERILOG_FILE heater.sv
+set_global_assignment -name SDC_FILE jtag_i2c.sdc
+set_global_assignment -name IP_FILE ip/vjtag.ip
+set_global_assignment -name IP_FILE ip/temp_sense.ip
+set_global_assignment -name IP_FILE ip/heater_clkctrl.ip
+
+# --------------------------------------------------------------------------
+# Configuration scheme (matches the on-board 1 Gb QSPI flash, ASx4; only
+# relevant for .jic conversion, which this project does not do)
+# --------------------------------------------------------------------------
+set_global_assignment -name STRATIXV_CONFIGURATION_SCHEME "ACTIVE SERIAL X4"
+set_global_assignment -name ACTIVE_SERIAL_CLOCK FREQ_100MHZ
+set_global_assignment -name RESERVE_DATA0_AFTER_CONFIGURATION "USE AS REGULAR IO"
+set_global_assignment -name ENABLE_OCT_DONE OFF
+
+# --------------------------------------------------------------------------
+# Pins
+# --------------------------------------------------------------------------
+
+# 100 MHz board oscillator U59 / CLKUSR (AP20)
+set_location_assignment PIN_AP20 -to clk_100
+set_instance_assignment -name IO_STANDARD "1.8 V" -to clk_100
+# clk_100 feeds the clock control blocks of the heater groups and the core
+# logic; take it onto a global network (as in project 06, where an IOPLL
+# needed it).
+set_instance_assignment -name GLOBAL_SIGNAL GLOBAL_CLOCK -to clk_100
+
+# I2C buses — hardware/pinouts/csv/fpga_8_I2C.csv, docs/hardware/i2c.md
+# (verified 2026-11-19 with project 06). Open drain: the RTL drives 0 or
+# releases the pin; the pull-ups are on the board.
+set_location_assignment PIN_L20 -to i2c1_sda
+set_location_assignment PIN_K20 -to i2c1_scl
+set_location_assignment PIN_K21 -to i2c2_sda
+set_location_assignment PIN_J23 -to i2c2_scl
+set_instance_assignment -name IO_STANDARD "1.8 V" -to i2c1_sda
+set_instance_assignment -name IO_STANDARD "1.8 V" -to i2c1_scl
+set_instance_assignment -name IO_STANDARD "1.8 V" -to i2c2_sda
+set_instance_assignment -name IO_STANDARD "1.8 V" -to i2c2_scl
+set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to i2c1_sda
+set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to i2c1_scl
+set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to i2c2_sda
+set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to i2c2_scl
+set_instance_assignment -name SLEW_RATE 0 -to i2c1_sda
+set_instance_assignment -name SLEW_RATE 0 -to i2c1_scl
+set_instance_assignment -name SLEW_RATE 0 -to i2c2_sda
+set_instance_assignment -name SLEW_RATE 0 -to i2c2_scl
+
+# LEDs — docs/hardware/leds.md (verified with project 01), active high, 1.8 V
+set_location_assignment PIN_AM17 -to led[0]
+set_location_assignment PIN_AH18 -to led[1]
+set_location_assignment PIN_AJ18 -to led[2]
+set_location_assignment PIN_AH17 -to led[3]
+set_location_assignment PIN_AJ16 -to led[4]
+set_location_assignment PIN_AK17 -to led[5]
+set_location_assignment PIN_AK16 -to led[6]
+set_location_assignment PIN_AK18 -to led[7]
+set_location_assignment PIN_AL18 -to led[8]
+set_instance_assignment -name IO_STANDARD "1.8 V" -to led[*]
+set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to led[*]
+set_instance_assignment -name SLEW_RATE 0 -to led[*]
+
+# Leave everything else alone
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS_NO_OUTPUT_GND "AS INPUT TRI-STATED"
+set_global_assignment -name LAST_QUARTUS_VERSION "25.1.0 Pro Edition"

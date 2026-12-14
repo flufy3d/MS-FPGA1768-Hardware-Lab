@@ -99,3 +99,10 @@ projects/07_dma/sim/work/
 projects/07_dma/sim/transcript
 projects/07_dma/sim/*.log
 projects/07_dma/sim/*.wlf
+
+# 08_jtag_i2c: generated IP output (the .ip sources are committed), sim work files
+projects/08_jtag_i2c/ip/*/
+projects/08_jtag_i2c/*.log
+projects/08_jtag_i2c/sim/work/
+projects/08_jtag_i2c/sim/transcript
+projects/08_jtag_i2c/sim/*.log

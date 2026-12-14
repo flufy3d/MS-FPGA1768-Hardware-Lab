@@ -1,0 +1,7 @@
+# Quartus Prime project file of 08_jtag_i2c (Quartus Prime Pro 25.1)
+
+QUARTUS_VERSION = "25.1"
+
+# Revisions
+
+PROJECT_REVISION = "jtag_i2c"
